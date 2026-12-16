@@ -1,7 +1,26 @@
 ---
-- name: Perform specific setup for Ubuntu & Debian
-  when: ansible_distribution == 'Ubuntu' or ansible_distribution == 'Debian'
+- name: Perform specific setup for Ubuntu, Debian and Linux Mint
+  when: ansible_distribution in ['Ubuntu', 'Debian', 'Linux Mint']
   block:
+    - name: Determine the Ubuntu base release on Linux Mint
+      when: ansible_distribution == 'Linux Mint'
+      block:
+        - name: Read Ubuntu codename from os-release
+          ansible.builtin.shell: |
+            set -e
+            unset UBUNTU_CODENAME
+            . /etc/os-release
+            printf '%s\n' "${UBUNTU_CODENAME:-}"
+          register: docker_mint_ubuntu_release
+          changed_when: false
+          check_mode: false
+
+        - name: Verify Ubuntu base release
+          ansible.builtin.assert:
+            that:
+              - docker_mint_ubuntu_release.stdout is match('^[a-z][a-z0-9]*$')
+            fail_msg: Linux Mint must declare UBUNTU_CODENAME in /etc/os-release; LMDE is not supported by this role.
+
     - name: Install Docker dependencies
       ansible.builtin.apt:
         state: present
@@ -23,8 +42,8 @@
             owner: root
             group: root
 
-        - name: Configure repositories for Ubuntu
-          when: ansible_distribution == 'Ubuntu'
+        - name: Configure repositories for Ubuntu and Linux Mint
+          when: ansible_distribution in ['Ubuntu', 'Linux Mint']
           block:
             - name: Add Docker's official apt key for Ubuntu
               ansible.builtin.apt_key:
@@ -46,7 +65,7 @@
             - name: Configure repository for Ubuntu
               ansible.builtin.copy:
                 content: |
-                  deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable
+                  deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu {{ docker_mint_ubuntu_release.stdout if ansible_distribution == 'Linux Mint' else ansible_distribution_release }} stable
                 dest: /etc/apt/sources.list.d/docker.list
                 owner: root
                 group: root
